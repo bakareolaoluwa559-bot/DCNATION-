@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCNATION</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{margin:0;background:#090d16;color:white;font-family:Arial,sans-serif}
+header{padding:20px;background:#111a2b;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:25px;font-weight:bold;color:#e7b84d}
+main{max-width:900px;margin:auto;padding:25px}
+h1{font-size:42px;color:#e7b84d}
+h2{color:#e7b84d}
+p{color:#bdc6d5;line-height:1.6}
+.card{background:#111a2b;padding:20px;margin:15px 0;border-radius:12px}
+input{display:block;width:95%;padding:13px;margin:10px 0;background:#080e19;border:1px solid #44516a;color:white;border-radius:7px}
+button{padding:12px 18px;background:#e7b84d;color:#111;font-weight:bold;border:0;border-radius:7px;margin:5px;cursor:pointer}
+.blue{background:#1769d2;color:white}
+.hidden{display:none}
+footer{text-align:center;padding:30px;color:#aaa}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">DCNATION</div>
+<button onclick="logout()">Logout</button>
+</header>
+
+<main>
+<section>
+<h1>Your Digital World,<br>One Destination.</h1>
+<p>Welcome to DCNATION. Your digital marketplace for online services.</p>
+</section>
+
+<section id="account" class="card">
+<h2>Customer Account</h2>
+<input id="email" type="email" placeholder="Email address">
+<input id="password" type="password" placeholder="Password">
+<button onclick="signup()">Register</button>
+<button class="blue" onclick="login()">Login</button>
+<p id="message"></p>
+</section>
+
+<section id="shop" class="hidden">
+<h2>Our Services</h2>
+<div id="products">Loading services...</div>
+</section>
+
+<section id="admin" class="card hidden">
+<h2>DCNATION Admin Dashboard</h2>
+<h3>Add a Product</h3>
+<input id="pname" placeholder="Product name">
+<input id="pcategory" placeholder="Category">
+<input id="pprice" type="number" placeholder="Price in Naira">
+<input id="pdescription" placeholder="Description">
+<button onclick="addProduct()">Add Product</button>
+<h3>Customer Orders</h3>
+<div id="orders">Loading orders...</div>
+</section>
+</main>
+
+<footer>© 2026 DCNATION. All rights reserved.</footer>
+
+<script>
+const SUPABASE_URL = "https://ktuqmsgbgyxxbbvamuip.supabase.co";
+const SUPABASE_KEY = "PASTE_YOUR_PUBLISHABLE_KEY_HERE";
+
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let currentUser = null;
+
+async function signup(){
+ const email=document.getElementById("email").value;
+ const password=document.getElementById("password").value;
+ const {error}=await db.auth.signUp({email,password});
+ document.getElementById("message").innerText=
+ error?error.message:"Registration submitted. Check your email if confirmation is required.";
+}
+
+async function login(){
+ const email=document.getElementById("email").value;
+ const password=document.getElementById("password").value;
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ if(error){document.getElementById("message").innerText=error.message;return;}
+ currentUser=data.user;
+ await startApp();
+}
+
+async function logout(){
+ await db.auth.signOut();
+ location.reload();
+}
+
+async function startApp(){
+ const {data}=await db.auth.getUser();
+ currentUser=data.user;
+ if(!currentUser)return;
+ document.getElementById("account").classList.add("hidden");
+ document.getElementById("shop").classList.remove("hidden");
+ await loadProducts();
+ const {data:admin}=await db.from("admin_users")
+ .select("user_id").eq("user_id",currentUser.id).maybeSingle();
+ if(admin){
+  document.getElementById("admin").classList.remove("hidden");
+  await loadOrders();
+ }
+}
+
+async function loadProducts(){
+ const box=document.getElementById("products");
+ const {data,error}=await db.from("products")
+ .select("*").eq("active",true);
+ if(error){box.innerText=error.message;return;}
+ box.innerHTML="";
+ if(!data.length){box.innerText="Our services are being prepared. Please check back soon.";return;}
+ data.forEach(p=>{
+  const item=document.createElement("div");
+  item.className="card";
+  const title=document.createElement("h3");
+  title.textContent=p.name;
+  const desc=document.createElement("p");
+  desc.textContent=p.description||"";
+  const price=document.createElement("p");
+  price.textContent="₦"+Number(p.price).toLocaleString();
+  const button=document.createElement("button");
+  button.textContent="Place Order";
+  button.onclick=()=>placeOrder(p);
+  item.append(title,desc,price,button);
+  box.appendChild(item);
+ });
+}
+
+async function placeOrder(product){
+ const {error}=await db.from("orders").insert({
+  customer_id:currentUser.id,
+  total_amount:product.price,
+  items:[{product_id:product.id,name:product.name,price:product.price}]
+ });
+ alert(error?"Order error: "+error.message:"Order submitted! Contact DCNATION to confirm payment.");
+}
+
+async function addProduct(){
+ const name=document.getElementById("pname").value;
+ const category=document.getElementById("pcategory").value;
+ const price=Number(document.getElementById("pprice").value);
+ const description=document.getElementById("pdescription").value;
+ if(!name||!price){alert("Enter product name and price.");return;}
+ const {error}=await db.from("products").insert({
+  name,category,price,description
+ });
+ alert(error?error.message:"Product added successfully!");
+ if(!error){await loadProducts();}
+}
+
+async function loadOrders(){
+ const box=document.getElementById("orders");
+ const {data,error}=await db.from("orders").select("*")
+ .order("created_at",{ascending:false});
+ if(error){box.innerText=error.message;return;}
+ box.innerHTML="";
+ if(!data.length){box.innerText="No orders yet.";return;}
+ data.forEach(o=>{
+  const item=document.createElement("div");
+  item.className="card";
+  const info=document.createElement("p");
+  info.textContent="Order: "+o.id+" | ₦"+o.total_amount+
+  " | Payment: "+o.payment_status+" | Status: "+o.status;
+  const button=document.createElement("button");
+  button.textContent="Verify Payment";
+  button.onclick=async()=>{
+   const {error}=await db.from("orders").update({
+    payment_status:"verified",status:"paid"
+   }).eq("id",o.id);
+   alert(error?error.message:"Payment marked verified.");
+   await loadOrders();
+  };
+  item.append(info,button);
+  box.appendChild(item);
+ });
+}
+
+db.auth.getSession().then(({data})=>{
+ if(data.session)startApp();
+});
+</script>
+</body>
+</html>
